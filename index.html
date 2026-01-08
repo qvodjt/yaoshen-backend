@@ -1,0 +1,293 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>我不是药神 - 在线商城</title>
+    <style>
+        :root { --primary: #e63946; --bg: #f8f9fa; --border: #dee2e6; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 0; background: var(--bg); color: #333; }
+        
+        /* 布局与响应式 */
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .product-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; }
+        @media (max-width: 768px) { .product-grid { grid-template-columns: 1fr; } }
+
+        /* 商品卡片 */
+        .product-card { background: #fff; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; cursor: pointer; transition: 0.2s; position: relative; }
+        .product-card.selected { border: 2px solid var(--primary); background: #fff5f5; }
+        .product-card.selected::after { content: '✓'; position: absolute; top: 10px; right: 10px; background: var(--primary); color: #fff; width: 24px; height: 24px; border-radius: 50%; text-align: center; line-height: 24px; }
+        .p-img { width: 100%; height: 200px; background-color: #eee; object-fit: cover; display: flex; align-items: center; justify-content: center; color: #999; }
+        .p-info { padding: 15px; }
+        .p-name { font-weight: bold; font-size: 1.1em; display: flex; justify-content: space-between; }
+        .p-price { color: var(--primary); }
+        .p-desc { font-size: 0.9em; color: #666; margin-top: 5px; }
+
+        /* 底部浮动栏 */
+        .footer-bar { position: fixed; bottom: 0; left: 0; width: 100%; background: #fff; border-top: 1px solid var(--border); padding: 15px; box-shadow: 0 -2px 10px rgba(0,0,0,0.05); display: flex; justify-content: space-between; align-items: center; box-sizing: border-box; }
+        .btn-pay { background: var(--primary); color: #fff; border: none; padding: 10px 30px; border-radius: 20px; font-size: 1rem; cursor: pointer; }
+        .btn-pay:disabled { background: #ccc; }
+
+        /* 页面切换控制 */
+        .page { display: none; }
+        .page.active { display: block; }
+
+        /* 订单表单 */
+        .form-group { margin-bottom: 15px; }
+        .form-group label { display: block; margin-bottom: 5px; font-weight: 500; }
+        .form-control { width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 4px; box-sizing: border-box; }
+        .order-summary { background: #fff; padding: 15px; border-radius: 8px; margin-bottom: 20px; }
+        
+        /* 支付方式 */
+        .pay-methods { display: flex; gap: 10px; margin-bottom: 20px; }
+        .pay-method { flex: 1; border: 1px solid var(--border); padding: 15px; text-align: center; border-radius: 4px; cursor: pointer; }
+        .pay-method.active { border-color: var(--primary); color: var(--primary); background: #fff5f5; }
+
+        /* 弹窗 */
+        .modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: none; justify-content: center; align-items: center; z-index: 1000; }
+        .modal-content { background: #fff; padding: 25px; border-radius: 8px; width: 90%; max-width: 400px; text-align: center; }
+        .usdt-info { background: #f8f9fa; padding: 15px; margin: 15px 0; border-radius: 4px; word-break: break-all; font-family: monospace; }
+        .timer { color: var(--primary); font-weight: bold; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+    <div id="page-shop" class="page active container">
+        <h2>我不是药神 <span style="font-size:0.6em; font-weight:normal; color:#666">精选商品</span></h2>
+        <div class="product-grid" id="product-list">
+            </div>
+        <div style="height: 80px;"></div> <div class="footer-bar">
+            <div>已选: <span id="selected-count" style="font-weight:bold; color:var(--primary)">0</span> 件</div>
+            <button class="btn-pay" onclick="goToOrder()" id="btn-checkout" disabled>去付款</button>
+        </div>
+    </div>
+
+    <div id="page-order" class="page container">
+        <h3>确认订单</h3>
+        <div class="order-summary">
+            <div style="border-bottom:1px solid #eee; padding-bottom:10px; margin-bottom:10px;">
+                订单号: <span id="order-id" style="font-family:monospace;"></span>
+            </div>
+            <div id="order-items-list"></div>
+            <div style="text-align:right; margin-top:10px; font-size:1.2em;">
+                总金额: <span style="color:var(--primary)">$<span id="total-amount">0.00</span></span>
+            </div>
+        </div>
+
+        <div class="form-group">
+            <label>国家/地区</label>
+            <select id="country" class="form-control" onchange="updateProvinces()">
+                <option value="China">中国 (China)</option>
+                <option value="Thailand">泰国 (Thailand)</option>
+                <option value="Vietnam">越南 (Vietnam)</option>
+                <option value="Malaysia">马来西亚 (Malaysia)</option>
+                <option value="Philippines">菲律宾 (Philippines)</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label>省份/州</label>
+            <select id="province" class="form-control"></select>
+        </div>
+        <div class="form-group">
+            <label>城市</label>
+            <input type="text" id="city" class="form-control" placeholder="请输入城市">
+        </div>
+        <div class="form-group">
+            <label>详细地址</label>
+            <input type="text" id="address" class="form-control" placeholder="街道门牌号">
+        </div>
+        <div class="form-group">
+            <label>收货人姓名</label>
+            <input type="text" id="receiver" class="form-control">
+        </div>
+        <div class="form-group">
+            <label>联系电话</label>
+            <input type="tel" id="phone" class="form-control">
+        </div>
+
+        <h4>选择付款方式</h4>
+        <div class="pay-methods">
+            <div class="pay-method" onclick="selectPay('wechat')">微信支付</div>
+            <div class="pay-method" onclick="selectPay('alipay')">支付宝</div>
+            <div class="pay-method active" onclick="selectPay('usdt')">USDT (TRC20)</div>
+        </div>
+
+        <button class="btn-pay" style="width:100%" onclick="submitOrder()">确认支付</button>
+        <button onclick="goBack()" style="width:100%; margin-top:10px; background:none; border:none; color:#666; padding:10px;">返回修改</button>
+    </div>
+
+    <div id="modal-usdt" class="modal">
+        <div class="modal-content">
+            <h3 id="payment-status-title">请扫码付款</h3>
+            <div id="payment-body">
+                <p style="font-size:0.9em; color:#666;">请支付确切金额以自动回调</p>
+                <div style="background:#eee; width:150px; height:150px; margin:10px auto; display:flex; align-items:center; justify-content:center;">[二维码占位]</div>
+                <div class="usdt-info">
+                    金额: <span id="usdt-amount" style="color:#e63946; font-weight:bold; font-size:1.2em;"></span> USDT<br>
+                    <span style="font-size:0.8em; color:#888;">(含随机尾数用于识别订单)</span>
+                </div>
+                <div class="usdt-info" style="font-size:0.8em;">
+                    地址: <span id="usdt-addr">TX8...MockAddress...</span>
+                    <button onclick="alert('已复制')" style="font-size:0.8em;">复制</button>
+                </div>
+                <div class="timer" id="timer">剩余时间: 30:00</div>
+                <p style="font-size:0.8em; color:#999; margin-top:15px;">系统正在监控链上数据...</p>
+            </div>
+            
+            <div id="success-body" style="display:none;">
+                <div style="color:green; font-size:40px;">✔</div>
+                <h4>付款成功!</h4>
+                <p>我们将于 48 小时内发货。</p>
+                <p style="font-size:0.9em; color:#666;">预计 3-7 天送达<br>请保持电话畅通</p>
+                <button class="btn-pay" onclick="location.reload()">完成</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 模拟数据 ---
+        const products = [
+            { id: 1, name: '印度格列卫 (仿制)', price: 200, desc: '用于慢性粒细胞白血病，100mg*120片' },
+            { id: 2, name: '易瑞沙 (Iressa)', price: 350, desc: '吉非替尼片，适用于肺癌治疗' },
+            { id: 3, name: '多吉美 (Sorafenib)', price: 420, desc: '甲苯磺酸索拉非尼片，肝癌肾癌' },
+            { id: 4, name: '特罗凯 (Tarceva)', price: 380, desc: '盐酸厄洛替尼片' },
+            { id: 5, name: '免疫增强胶囊', price: 50, desc: '辅助提升免疫力，日常保健' },
+            { id: 6, name: '护肝片 (进口)', price: 80, desc: '长期服药者护肝专用' }
+        ];
+
+        const geoData = {
+            "China": ["北京", "上海", "广东", "浙江", "江苏", "其他"],
+            "Thailand": ["Bangkok", "Chiang Mai", "Phuket", "Pattaya", "Other"],
+            "Vietnam": ["Hanoi", "Ho Chi Minh", "Da Nang", "Other"],
+            "Malaysia": ["Kuala Lumpur", "Penang", "Johor", "Other"],
+            "Philippines": ["Manila", "Cebu", "Davao", "Other"]
+        };
+
+        let cart = new Set();
+        let currentPayMethod = 'usdt';
+
+        // --- 初始化 ---
+        function init() {
+            const grid = document.getElementById('product-list');
+            grid.innerHTML = products.map(p => `
+                <div class="product-card" onclick="toggleSelect(this, ${p.id})" data-id="${p.id}">
+                    <div class="p-img">[商品图]</div>
+                    <div class="p-info">
+                        <div class="p-name"><span>${p.name}</span> <span class="p-price">$${p.price}</span></div>
+                        <div class="p-desc">${p.desc}</div>
+                    </div>
+                </div>
+            `).join('');
+            updateProvinces();
+        }
+
+        // --- 交互逻辑 ---
+        function toggleSelect(el, id) {
+            if (cart.has(id)) {
+                cart.delete(id);
+                el.classList.remove('selected');
+            } else {
+                cart.add(id);
+                el.classList.add('selected');
+            }
+            updateFooter();
+        }
+
+        function updateFooter() {
+            document.getElementById('selected-count').innerText = cart.size;
+            document.getElementById('btn-checkout').disabled = cart.size === 0;
+        }
+
+        function goBack() {
+            document.querySelector('.page.active').classList.remove('active');
+            document.getElementById('page-shop').classList.add('active');
+        }
+
+        function goToOrder() {
+            // 生成随机订单号
+            const orderId = 'ORD-' + Date.now().toString().slice(-6) + Math.floor(Math.random()*1000);
+            document.getElementById('order-id').innerText = orderId;
+
+            // 渲染选中商品
+            let total = 0;
+            const listHtml = Array.from(cart).map(id => {
+                const p = products.find(x => x.id === id);
+                total += p.price;
+                return `<div style="display:flex; justify-content:space-between; margin-bottom:5px;">
+                    <span>${p.name}</span><span>$${p.price}</span>
+                </div>`;
+            }).join('');
+            
+            document.getElementById('order-items-list').innerHTML = listHtml;
+            document.getElementById('total-amount').innerText = total;
+
+            // 切换页面
+            document.querySelector('.page.active').classList.remove('active');
+            document.getElementById('page-order').classList.add('active');
+        }
+
+        function updateProvinces() {
+            const country = document.getElementById('country').value;
+            const provSelect = document.getElementById('province');
+            provSelect.innerHTML = geoData[country].map(p => `<option>${p}</option>`).join('');
+        }
+
+        function selectPay(method) {
+            if (method !== 'usdt') {
+                alert('系统维护中，暂时无法使用该通道。');
+                return;
+            }
+            currentPayMethod = method;
+            // UI 更新逻辑省略，因为只有 USDT 可选
+        }
+
+        // --- 支付核心逻辑 ---
+        function submitOrder() {
+            const receiver = document.getElementById('receiver').value;
+            if (!receiver) { alert('请填写收货人信息'); return; }
+
+            // 1. 计算随机金额
+            const rawTotal = parseFloat(document.getElementById('total-amount').innerText);
+            // 随机生成 0.001 - 0.099 的尾数用于链上追踪
+            const randomDecimal = (Math.floor(Math.random() * 99) + 1) / 1000;
+            const finalAmount = (rawTotal + randomDecimal).toFixed(3);
+
+            document.getElementById('usdt-amount').innerText = finalAmount;
+            document.getElementById('modal-usdt').style.display = 'flex';
+
+            startTimer(30 * 60); // 30分钟倒计时
+            
+            // 模拟监控付款 (5秒后模拟成功)
+            setTimeout(() => {
+                document.getElementById('payment-body').style.display = 'none';
+                document.getElementById('success-body').style.display = 'block';
+                document.getElementById('payment-status-title').innerText = '订单已确认';
+            }, 5000);
+        }
+
+        function startTimer(duration) {
+            let timer = duration, minutes, seconds;
+            const display = document.getElementById('timer');
+            const interval = setInterval(function () {
+                minutes = parseInt(timer / 60, 10);
+                seconds = parseInt(timer % 60, 10);
+
+                minutes = minutes < 10 ? "0" + minutes : minutes;
+                seconds = seconds < 10 ? "0" + seconds : seconds;
+
+                display.textContent = "剩余时间: " + minutes + ":" + seconds;
+
+                if (--timer < 0) {
+                    clearInterval(interval);
+                    display.textContent = "订单已过期";
+                    alert('订单已过期，请重新下单');
+                    location.reload();
+                }
+            }, 1000);
+        }
+
+        init();
+    </script>
+</body>
+</html>
